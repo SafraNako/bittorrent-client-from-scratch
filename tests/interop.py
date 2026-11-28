@@ -74,8 +74,12 @@ async def run_program(args: List[str], timeout: float) -> "tuple[int, str]":
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout)
     except asyncio.TimeoutError:
-        proc.kill()
-        out, _ = await proc.communicate()
+        proc.terminate()                                    # SIGTERM first: a program that is asked to stop writes out its log
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), 5)
+        except asyncio.TimeoutError:
+            proc.kill()
+            out, _ = await proc.communicate()
         return -9, out.decode("utf-8", "replace")
     return proc.returncode if proc.returncode is not None else -1, out.decode("utf-8", "replace")
 

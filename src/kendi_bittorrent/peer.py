@@ -223,8 +223,9 @@ class Peer:
             self.peer_interested = True
             s.on_peer_interested(self)
         elif mtype == wire.NOT_INTERESTED:
+            # Not interested only says that the peer wants nothing *more*: requests it already made are still owed an answer.  (aria2 sends
+            # it as soon as it has asked for every piece it still needs; dropping the queue here left it waiting for blocks that never came.)
             self.peer_interested = False
-            self.upload_queue.clear()
         elif mtype == wire.HAVE:
             self._on_have(payload)  # type: ignore[arg-type]
         elif mtype == wire.BITFIELD:
@@ -347,6 +348,9 @@ class Peer:
             await self.close("connection lost")
         except asyncio.CancelledError:
             pass
+        except Exception as e:  # a bug here must end the connection loudly, not leave a peer waiting for blocks that will never be sent
+            log.error("the uploader of %r failed: %r", self, e)
+            await self.close("internal error")
 
     # -------------------------------------------------------------------------------------------------- the extension protocol
     async def _on_extended(self, ext_id: int, data: bytes) -> None:

@@ -281,3 +281,31 @@ def test_a_dead_candidate_is_retried_later_not_in_a_loop(tmp_path):
             await lc.stop()
 
     run(go())
+
+
+def test_a_peer_that_says_not_interested_is_still_served_what_it_already_asked_for(tmp_path):
+    """aria2 sends "not interested" as soon as it has asked for the last piece it needs; the blocks it asked for must still arrive."""
+    async def go():
+        torrent, files, sc, ss = await seeded(tmp_path, upload_limit=40_000)                # slow: the requests are queued when the message arrives
+        try:
+            reader, writer = await hello(sc, torrent)
+            writer.write(wire.interested())
+            await writer.drain()
+            msg = None
+            while msg != (wire.UNCHOKE, None):
+                msg = await read_message(reader)
+            n = 12
+            for i in range(n):
+                writer.write(wire.request(i, 0, 16384))
+            writer.write(wire.not_interested())
+            await writer.drain()
+            got = 0
+            while got < n:
+                mtype, payload = await read_message(reader, 20)
+                if mtype == wire.PIECE:
+                    got += 1
+            assert got == n
+        finally:
+            await sc.stop()
+
+    run(go(), 60)

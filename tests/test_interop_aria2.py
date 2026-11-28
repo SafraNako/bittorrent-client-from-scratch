@@ -25,13 +25,13 @@ def diagnose(out, tmp_path, tracker):
         for n in names:
             full = os.path.join(dirpath, n)
             listing.append("%s %d" % (os.path.relpath(full, str(tmp_path)), os.path.getsize(full)))
-    return "\n--- aria2 said (last 6000 characters):\n%s\n--- files:\n%s\n--- tracker saw:\n%s" % (out[-6000:], "\n".join(sorted(listing)[:40]), "\n".join(tracker.requests[-10:]))
+    return "\n--- aria2 said (last 9000 characters):\n%s\n--- files:\n%s\n--- tracker saw:\n%s" % (out[-9000:], "\n".join(sorted(listing)[:40]), "\n".join(tracker.requests[-10:]))
 
 
 def aria2_args(aria2c, torrent_path, directory, port, *extra):
     return [aria2c, "--dir=" + directory, "--enable-dht=false", "--enable-dht6=false", "--bt-enable-lpd=false", "--enable-peer-exchange=false",
             "--listen-port=%d" % port, "--file-allocation=none", "--follow-torrent=false", "--console-log-level=warn", "--summary-interval=0",
-            "--bt-tracker-connect-timeout=10", "--bt-tracker-timeout=10", "--bt-max-peers=10", "--bt-min-crypto-level=plain", "--log=-", "--log-level=info", *extra, torrent_path]
+            "--bt-tracker-connect-timeout=10", "--bt-tracker-timeout=10", "--bt-max-peers=10", "--bt-min-crypto-level=plain", "--log=-", "--log-level=debug", *extra, torrent_path]
 
 
 async def torrent_with_tracker(tmp_path, tracker, spec=SPEC, piece_length=32768):

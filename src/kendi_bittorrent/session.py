@@ -711,7 +711,7 @@ class Session:
         cands = []
         for p in self.peers:
             rate = p.up.rate() if seeding else p.down.rate()
-            cands.append(ChokeCandidate(p, p.peer_interested, rate, p.snubbed, time.monotonic() - p.connected_at < 60))
+            cands.append(ChokeCandidate(p, p.peer_interested or bool(p.upload_queue), rate, p.snubbed, time.monotonic() - p.connected_at < 60))
         chosen: Set[object] = set()
         if s.enable_upload and s.upload_slots > 0:
             self._rechoke_count += 1
