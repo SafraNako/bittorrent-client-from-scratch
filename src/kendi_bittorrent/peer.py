@@ -50,6 +50,7 @@ class Peer:
         self.raw_bitfield: Optional[bytes] = None    # a bitfield that arrived before it could be checked
         self.raw_have_all = False
         self.got_bitfield = False
+        self.bitfield_messages = 0
         self.pending_haves: List[int] = []
 
         self.inflight: Dict[Block, float] = {}
@@ -275,9 +276,13 @@ class Peer:
             raise wire.ProtocolError("%s without the Fast Extension" % name)
 
     def _first_bitfield(self) -> None:
-        if self.got_bitfield:
-            raise wire.ProtocolError("a second bitfield")
+        """BEP 3 and BEP 6 allow one of bitfield, have_all, have_none, as the first message.  aria2 sends two (have_none and then a bitfield), so
+        a later one is not an error: it is merged into what the peer has said so far (pieces never go away), up to a limit that keeps a peer
+        from making us redo the sums forever."""
         self.got_bitfield = True
+        self.bitfield_messages += 1
+        if self.bitfield_messages > 8:
+            raise wire.ProtocolError("too many bitfield messages")
 
     def _on_bitfield(self, data: bytes) -> None:
         self._first_bitfield()

@@ -76,19 +76,37 @@ def test_protocol_violations_end_the_connection(tmp_path, what, message):
     run(go())
 
 
-def test_two_bitfields_are_one_too_many(tmp_path):
+def test_a_second_bitfield_is_merged_not_punished_and_a_flood_of_them_is(tmp_path):
+    """aria2 sends have_none and then a bitfield; the specification says one, the real world says be liberal in what you accept."""
     async def go():
-        torrent, files, sc, ss = await seeded(tmp_path)
+        torrent, files, root = make_source(tmp_path, {"f": 200_000})
+        lc = await start_client()
+        ls = await lc.add_torrent(torrent, str(tmp_path / "dl"))
+        await ls.wait_checked(10)
         try:
-            reader, writer = await hello(sc, torrent)
+            reader, writer, _ = await connect_raw("127.0.0.1", lc.port, torrent.info_hash, reserved=wire.make_reserved())
             n = (torrent.num_pieces + 7) // 8
-            writer.write(wire.bitfield(bytes(n)) + wire.bitfield(bytes(n)))
+            first = bytes([0b10100000]) + bytes(n - 1)
+            second = bytes([0b01000000]) + bytes(n - 1)
+            writer.write(wire.have_none() + wire.bitfield(first) + wire.bitfield(second))
+            await writer.drain()
+            peer = None
+            for _ in range(100):
+                peer = next(iter(ls.peers), None)
+                if peer is not None and peer.has is not None and peer.has.count() == 3:
+                    break
+                await asyncio.sleep(0.05)
+            assert peer is not None and sorted(peer.has) == [0, 1, 2]                    # the union of what it said
+            assert ls.picker.availability[:4] == [1, 1, 1, 0]                              # and the counts are right
+            for _ in range(10):                                                           # a flood is another matter
+                writer.write(wire.bitfield(first))
             await writer.drain()
             assert await expect_closed(reader)
+            assert ls.picker.availability == [0] * torrent.num_pieces                      # and the peer's pieces are forgotten when it goes
         finally:
-            await sc.stop()
+            await lc.stop()
 
-    run(go())
+    run(go(), 30)
 
 
 def test_requests_for_what_is_not_there_or_not_allowed_are_not_answered_and_a_flood_is_cut_off(tmp_path):
