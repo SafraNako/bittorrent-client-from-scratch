@@ -85,6 +85,8 @@ def select_unchoked(peers: List[ChokeCandidate], slots: int, optimistic: Optiona
     """The peers to have unchoked: the ``slots - 1`` interested peers with the best rate, plus the optimistic peer (if interested); with
     ``slots == 1`` just the best one.  Peers that are not interested get nothing, whatever their rate; a snubbed peer (one that stopped
     sending although unchoked) gets no regular slot, only a chance as the optimistic peer."""
+    if slots <= 0:
+        return set()
     eligible = [p for p in peers if p.interested and not p.snubbed]
     eligible.sort(key=lambda p: p.rate, reverse=True)
     regular = max(slots - 1, 1)

@@ -380,11 +380,30 @@ class Session:
     async def accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, reserved: bytes, peer_id: bytes, address: Tuple[str, int]) -> None:
         """An incoming connection whose handshake we have read and that is for this torrent."""
         if self._stopping or self.state == "error" or self.is_banned(address) or len(self.peers) >= self.settings.max_peers + 10 \
-                or peer_id == self.client.peer_id or peer_id in self.peer_ids or (self.torrent is not None and self.picker is None):
+                or peer_id == self.client.peer_id or (self.torrent is not None and self.picker is None):
+            writer.close()
+            return
+        if not await self._claim(peer_id, incoming=True):
             writer.close()
             return
         writer.write(wire.make_handshake(self.info_hash, self.client.peer_id, self.client.reserved))
         await self._run_peer(Peer(self, reader, writer, address, True, reserved, peer_id))
+
+    async def _claim(self, peer_id: bytes, incoming: bool) -> bool:
+        """May a new connection to ``peer_id`` go ahead?  If we have no connection to it, yes.  If we have one already, the two must not both
+        live, and when two clients connect to each other at the same moment each sees one of each kind and must pick the same one: the
+        connection started by the client with the smaller peer id wins, on both ends.  Returns True if the new one wins (the old one is
+        closed here)."""
+        old = next((p for p in self.peers if p.peer_id == peer_id), None)
+        if old is None:
+            return True
+        mine = self.client.peer_id
+        started_by_new = peer_id if incoming else mine
+        started_by_old = peer_id if old.incoming else mine
+        if started_by_new < started_by_old:
+            await old.close("duplicate connection")
+            return True
+        return False
 
     async def _run_peer(self, peer: Peer) -> None:
         if self.torrent is not None and self.picker is not None:
@@ -435,7 +454,7 @@ class Session:
                     raise wire.ProtocolError("the peer answered for another torrent")
                 if pid == self.client.peer_id:
                     raise wire.ProtocolError("connected to ourselves")
-                if pid in self.peer_ids or self._stopping:
+                if self._stopping or not await self._claim(pid, incoming=False):
                     raise wire.ProtocolError("already connected to this peer")
             except BaseException:
                 writer.close()
@@ -683,7 +702,7 @@ class Session:
             rate = p.up.rate() if seeding else p.down.rate()
             cands.append(ChokeCandidate(p, p.peer_interested, rate, p.snubbed, time.monotonic() - p.connected_at < 60))
         chosen: Set[object] = set()
-        if s.enable_upload:
+        if s.enable_upload and s.upload_slots > 0:
             self._rechoke_count += 1
             regular = select_unchoked(cands, s.upload_slots, None)
             if self._optimistic is None or self._rechoke_count % s.optimistic_rounds == 1 or not self._optimistic.peer_interested \

@@ -8,6 +8,7 @@ and the uploader, which answers requests one block at a time so that a slow peer
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections import deque
 from typing import TYPE_CHECKING, Deque, Dict, List, Optional, Set, Tuple
@@ -21,6 +22,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from .session import Session
 
 Block = Tuple[int, int, int]
+log = logging.getLogger("kendi_bittorrent")
 LOCAL_EXT_IDS = {ext.UT_METADATA: 1, ext.UT_PEX: 2}      # the numbers we ask the peer to use when it sends us extension messages
 MAX_UPLOAD_QUEUE = 500
 MAX_REQUESTS_OUTSTANDING = 250                           # what we advertise as ``reqq``
@@ -135,10 +137,11 @@ class Peer:
         s = self.session
         if self.extensions:
             peer_ip = _ip_bytes(self.address[0])
+            # a private torrent (BEP 27) is for the tracker's peers only: no peer exchange and no handing out of the metadata
+            offered = {} if s.private else dict(LOCAL_EXT_IDS) if s.settings.enable_pex else {ext.UT_METADATA: LOCAL_EXT_IDS[ext.UT_METADATA]}
             self.send(wire.extended(0, ext.encode_ext_handshake(
-                dict(LOCAL_EXT_IDS) if s.settings.enable_pex and not s.private else {ext.UT_METADATA: LOCAL_EXT_IDS[ext.UT_METADATA]},
-                metadata_size=len(s.torrent.raw_info) if s.torrent else None, listen_port=s.client.port or None, client=s.settings.user_agent,
-                request_queue=MAX_REQUESTS_OUTSTANDING, your_ip=peer_ip)))
+                offered, metadata_size=len(s.torrent.raw_info) if s.torrent and not s.private else None, listen_port=s.client.port or None,
+                client=s.settings.user_agent, request_queue=MAX_REQUESTS_OUTSTANDING, your_ip=peer_ip)))
         have = s.have
         if have is None:                                   # magnet link, no metadata yet
             if self.fast:
@@ -196,6 +199,7 @@ class Peer:
             return
         self.closed = True
         self.close_reason = self.close_reason or reason
+        log.debug("closed %r: %s", self, self.close_reason)
         self._upload_wake.set()
         if self._upload_task is not None and self._upload_task is not asyncio.current_task():
             self._upload_task.cancel()
