@@ -12,6 +12,7 @@ jobs:
     # Ubuntu ("ubuntu-latest" has no Python 3.9 for setup-python) and macOS.
     runs-on: ${{ matrix.os }}
     name: test (${{ matrix.os }}, python ${{ matrix.python-version }})
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +43,7 @@ jobs:
     # with, talk to this client over real sockets.  Nothing here may be skipped: a missing install fails the job.
     runs-on: ubuntu-24.04
     name: interoperability (libtorrent, aria2)
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

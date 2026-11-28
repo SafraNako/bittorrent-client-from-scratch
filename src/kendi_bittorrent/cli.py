@@ -205,7 +205,7 @@ async def run_download(args) -> int:
         print("%s: %s %s in %s (%s downloaded, %s wasted)" % (
             t.name, "complete" if session.have is not None and session.have.all() else "the wanted pieces are complete",
             human_bytes(sum(t.piece_size(i) for i in session.have or [])), human_time(time.monotonic() - started), human_bytes(session.downloaded),
-            human_bytes(session.wasted)))
+            human_bytes(session.wasted)), flush=True)
         if args.seed or args.seed_time:
             if not quiet:
                 sys.stderr.write("seeding on port %d; Ctrl-C to stop\n" % client.port)

@@ -5,10 +5,10 @@ import sys
 
 import pytest
 
-from helpers import blob
+from helpers import blob, free_tcp_port
 from kendi_bittorrent.cli import main, parse_peer, parse_range
 from kendi_bittorrent.metainfo import Torrent
-from swarm import make_source, read_downloaded, run, seed, stop_all
+from swarm import make_source, read_downloaded, run, seed, start_client, stop_all
 
 CLI = [sys.executable, "-m", "kendi_bittorrent"]
 ENV = dict(os.environ, PYTHONPATH=os.path.join(os.path.dirname(__file__), "..", "src"))
@@ -70,7 +70,7 @@ def test_the_download_command_fetches_a_torrent_from_a_seed(tmp_path):
     async def go():
         sc, _ = await seed(torrent, str(tmp_path))
         try:
-            proc = await asyncio.create_subprocess_exec(*CLI, "download", str(tfile), "-d", str(tmp_path / "dl"), "--peer", "127.0.0.1:%d" % sc.port, "--no-trackers", "-q",
+            proc = await asyncio.create_subprocess_exec(*CLI, "download", str(tfile), "-d", str(tmp_path / "dl"), "--peer", "127.0.0.1:%d" % sc.port, "--no-trackers", "--no-dht", "-q",
                                                         env=ENV, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
             out, err = await asyncio.wait_for(proc.communicate(), 60)
             assert proc.returncode == 0, err.decode()
@@ -91,12 +91,12 @@ def test_the_download_command_with_a_magnet_link_and_with_a_file_selection(tmp_p
         sc, _ = await seed(torrent, str(tmp_path))
         try:
             proc = await asyncio.create_subprocess_exec(*CLI, "download", torrent.magnet(trackers=False), "-d", str(tmp_path / "dl"), "--peer", "127.0.0.1:%d" % sc.port,
-                                                        "--no-trackers", "-q", env=ENV, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                                                        "--no-trackers", "--no-dht", "-q", env=ENV, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
             out, err = await asyncio.wait_for(proc.communicate(), 60)
             assert proc.returncode == 0, err.decode()
             assert read_downloaded(torrent, str(tmp_path / "dl"))["a"] == files["a"]
             proc = await asyncio.create_subprocess_exec(*CLI, "download", str(tfile), "-d", str(tmp_path / "dl2"), "--peer", "127.0.0.1:%d" % sc.port, "--files", "1",
-                                                        "--no-trackers", "-q", env=ENV, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                                                        "--no-trackers", "--no-dht", "-q", env=ENV, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
             out, err = await asyncio.wait_for(proc.communicate(), 60)
             assert proc.returncode == 0 and "wanted pieces are complete" in out.decode(), err.decode()
         finally:
@@ -119,6 +119,32 @@ def test_the_tracker_and_scrape_commands(tmp_path):
     finally:
         p.terminate()
         p.wait(5)
+
+
+def test_the_seed_command_serves_the_files_it_finds_in_place(tmp_path):
+    torrent, files, root = make_source(tmp_path, {"f": 90_000, "g/h": 1_000})
+    tfile = tmp_path / "t.torrent"
+    tfile.write_bytes(torrent.to_bytes())
+    port = free_tcp_port()
+
+    async def go():
+        proc = await asyncio.create_subprocess_exec(*CLI, "seed", str(tfile), "-d", str(tmp_path), "--port", str(port), "--listen", "127.0.0.1", "--no-trackers", "--no-dht", "-q",
+                                                    env=ENV, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        try:
+            line = await asyncio.wait_for(proc.stdout.readline(), 30)             # printed when the files have been checked and are complete
+            assert b"complete" in line, line
+            lc = await start_client()
+            ls = await lc.add_torrent(torrent, str(tmp_path / "dl"), peers=[("127.0.0.1", port)])
+            try:
+                await ls.wait_complete(30)
+                assert read_downloaded(torrent, str(tmp_path / "dl")) == {"/".join(f.path): files["/".join(f.path)] for f in torrent.files}
+            finally:
+                await lc.stop()
+        finally:
+            proc.terminate()
+            await asyncio.wait_for(proc.wait(), 10)
+
+    run(go(), 90)
 
 
 def test_main_returns_codes_in_process(tmp_path, capsys):

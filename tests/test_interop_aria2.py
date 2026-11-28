@@ -41,7 +41,7 @@ def test_aria2_downloads_from_our_seed_which_it_finds_through_our_tracker(tmp_pa
         ss = await sc.add_torrent(torrent, str(tmp_path))
         await ss.wait_checked(30)
         try:
-            code, out = await interop.run_program(aria2_args(aria2c, tpath, str(tmp_path / "dl"), free_tcp_port(), "--seed-time=0"), 120)
+            code, out = await interop.run_program(aria2_args(aria2c, tpath, str(tmp_path / "dl"), free_tcp_port(), "--seed-time=0"), 60)
             assert code == 0, out
             assert read_downloaded(torrent, str(tmp_path / "dl")) == expected(torrent, files)         # aria2 checked every piece against the hashes we wrote
             assert ss.uploaded >= torrent.length
@@ -49,7 +49,7 @@ def test_aria2_downloads_from_our_seed_which_it_finds_through_our_tracker(tmp_pa
             await sc.stop()
             await tracker.stop()
 
-    run(go(), 150)
+    run(go(), 90)
 
 
 def test_we_download_from_aria2_which_we_find_through_our_tracker(tmp_path):
@@ -63,9 +63,9 @@ def test_we_download_from_aria2_which_we_find_through_our_tracker(tmp_path):
         proc = await interop.spawn(aria2_args(aria2c, tpath, str(tmp_path), port, "--check-integrity=true", "--seed-time=5", "--seed-ratio=0.0"))
         lc = await start_client(use_trackers=True)
         try:
-            await interop.wait_for(lambda: tracker.swarms.swarms.get(torrent.info_hash), 60, "aria2c to announce to the tracker")
+            await interop.wait_for(lambda: tracker.swarms.swarms.get(torrent.info_hash), 40, "aria2c to announce to the tracker")
             ls = await lc.add_torrent(torrent, str(tmp_path / "dl"))
-            await ls.wait_complete(90)
+            await ls.wait_complete(45)
             assert read_downloaded(torrent, str(tmp_path / "dl")) == expected(torrent, files)
             assert ls.hash_failures == 0
         finally:
@@ -75,7 +75,7 @@ def test_we_download_from_aria2_which_we_find_through_our_tracker(tmp_path):
             if "Traceback" in output:
                 print(output)
 
-    run(go(), 180)
+    run(go(), 90)
 
 
 def test_aria2_and_we_exchange_pieces_both_ways(tmp_path):
@@ -92,13 +92,13 @@ def test_aria2_and_we_exchange_pieces_both_ways(tmp_path):
         lc = await start_client(use_trackers=True)
         ls = await lc.add_torrent(torrent, str(tmp_path / "dl"))
         try:
-            code, out = await interop.run_program(aria2_args(aria2c, tpath, str(tmp_path / "ariadl"), free_tcp_port(), "--seed-time=0"), 150)
+            code, out = await interop.run_program(aria2_args(aria2c, tpath, str(tmp_path / "ariadl"), free_tcp_port(), "--seed-time=0"), 60)
             assert code == 0, out
-            await ls.wait_complete(150)
+            await ls.wait_complete(60)
             assert read_downloaded(torrent, str(tmp_path / "dl")) == expected(torrent, files)
             assert read_downloaded(torrent, str(tmp_path / "ariadl")) == expected(torrent, files)
         finally:
             await stop_all(sc, lc)
             await tracker.stop()
 
-    run(go(), 240)
+    run(go(), 120)

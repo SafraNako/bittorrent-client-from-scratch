@@ -96,11 +96,11 @@ def test_we_download_from_a_libtorrent_seed(tmp_path, name, spec):
         atp.ti = lt.torrent_info(str(tmp_path / "t.torrent"))
         atp.save_path = str(tmp_path)
         h = ses.add_torrent(atp)
-        await interop.wait_for(lambda: h.status().is_seeding, 60, "libtorrent to check the files and seed")
+        await interop.wait_for(lambda: h.status().is_seeding, 45, "libtorrent to check the files and seed")
         lc = await start_client()
         ls = await lc.add_torrent(torrent, str(tmp_path / "dl"), peers=[("127.0.0.1", port)])
         try:
-            await ls.wait_complete(60)
+            await ls.wait_complete(45)
             assert read_downloaded(torrent, str(tmp_path / "dl")) == expected(torrent, files)
             assert ls.hash_failures == 0
             peer = next(iter(ls.peers), None)
@@ -109,7 +109,7 @@ def test_we_download_from_a_libtorrent_seed(tmp_path, name, spec):
         finally:
             await lc.stop()
 
-    run(go(), 120)
+    run(go(), 90)
 
 
 def test_we_download_a_bigger_torrent_from_libtorrent_at_a_sensible_speed(tmp_path):
@@ -124,7 +124,7 @@ def test_we_download_a_bigger_torrent_from_libtorrent_at_a_sensible_speed(tmp_pa
         atp.ti = lt.torrent_info(str(tmp_path / "t.torrent"))
         atp.save_path = str(tmp_path)
         h = ses.add_torrent(atp)
-        await interop.wait_for(lambda: h.status().is_seeding, 60, "libtorrent to seed")
+        await interop.wait_for(lambda: h.status().is_seeding, 45, "libtorrent to seed")
         lc = await start_client()
         t0 = asyncio.get_running_loop().time()
         ls = await lc.add_torrent(torrent, str(tmp_path / "dl"), peers=[("127.0.0.1", port)])
@@ -137,7 +137,7 @@ def test_we_download_a_bigger_torrent_from_libtorrent_at_a_sensible_speed(tmp_pa
         finally:
             await lc.stop()
 
-    run(go(), 180)
+    run(go(), 120)
 
 
 @pytest.mark.parametrize("name, spec", TREES[:3], ids=[t[0] for t in TREES[:3]])
@@ -162,7 +162,7 @@ def test_libtorrent_downloads_from_our_seed(tmp_path, name, spec):
         finally:
             await sc.stop()
 
-    run(go(), 120)
+    run(go(), 90)
 
 
 def test_libtorrent_downloads_a_torrent_with_a_piece_aligned_hybrid_layout_from_us(tmp_path):
@@ -188,14 +188,14 @@ def test_libtorrent_downloads_a_torrent_with_a_piece_aligned_hybrid_layout_from_
         lc = await start_client()
         ls = await lc.add_torrent(torrent, str(tmp_path / "dl"), peers=[("127.0.0.1", sc.port)])
         try:
-            await ls.wait_complete(60)
+            await ls.wait_complete(45)
             got = read_downloaded(torrent, str(tmp_path / "dl"))
             assert got == {k: v for k, v in files.items()}
             assert not os.path.exists(os.path.join(str(tmp_path / "dl"), top, ".pad"))
         finally:
             await stop_all(lc, sc)
 
-    run(go(), 120)
+    run(go(), 90)
 
 
 def test_the_metadata_of_a_magnet_link_is_fetched_from_libtorrent_and_libtorrent_fetches_ours(tmp_path):
@@ -212,7 +212,7 @@ def test_the_metadata_of_a_magnet_link_is_fetched_from_libtorrent_and_libtorrent
         atp.ti = lt.torrent_info(str(tmp_path / "t.torrent"))
         atp.save_path = str(tmp_path)
         h = ses.add_torrent(atp)
-        await interop.wait_for(lambda: h.status().is_seeding, 60, "libtorrent to seed")
+        await interop.wait_for(lambda: h.status().is_seeding, 45, "libtorrent to seed")
         # 1. we get the metadata from libtorrent
         lc = await start_client()
         ls = await lc.add_magnet(build_magnet(torrent.info_hash, "x", peers=[("127.0.0.1", port)]), str(tmp_path / "dl"))
@@ -226,14 +226,14 @@ def test_the_metadata_of_a_magnet_link_is_fetched_from_libtorrent_and_libtorrent
         try:
             got = await ls.wait_metadata(60)
             assert got.raw_info == torrent.raw_info
-            await interop.wait_for(lambda: h2.status().has_metadata, 60, "libtorrent to get the metadata from us")
+            await interop.wait_for(lambda: h2.status().has_metadata, 45, "libtorrent to get the metadata from us")
             assert interop.lt_info_hash(lt, h2.torrent_file()) == torrent.info_hash and h2.torrent_file().num_files() == len(spec)
             await ls.wait_complete(90)
             assert read_downloaded(torrent, str(tmp_path / "dl")) == expected(torrent, files)
         finally:
             await stop_all(lc, sc)
 
-    run(go(), 180)
+    run(go(), 120)
 
 
 @pytest.mark.parametrize("kind", ["http", "udp"])
@@ -286,7 +286,7 @@ def test_our_client_and_libtorrent_find_each_other_through_our_tracker(tmp_path)
         atp.save_path = str(tmp_path)
         atp.trackers = [tracker.announce_url]
         h = ses.add_torrent(atp)
-        await interop.wait_for(lambda: h.status().is_seeding, 60, "libtorrent to seed")
+        await interop.wait_for(lambda: h.status().is_seeding, 45, "libtorrent to seed")
         lc = await start_client(use_trackers=True)
         ls = await lc.add_torrent(torrent, str(tmp_path / "dl"), trackers=[[tracker.announce_url]])                     # no peer given: the tracker introduces us
         try:
@@ -296,4 +296,4 @@ def test_our_client_and_libtorrent_find_each_other_through_our_tracker(tmp_path)
             await lc.stop()
             await tracker.stop()
 
-    run(go(), 120)
+    run(go(), 90)

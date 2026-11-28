@@ -154,29 +154,39 @@ def test_udp_announce_and_scrape():
     run(with_udp(body))
 
 
+class _Raw(asyncio.DatagramProtocol):
+    """A bare UDP client for the tests that must see the exact bytes (loop.sock_sendto needs Python 3.11; this works on 3.9)."""
+
+    def __init__(self):
+        self.queue = asyncio.Queue()
+
+    def datagram_received(self, data, addr):
+        self.queue.put_nowait(data)
+
+    async def ask(self, transport, packet, port):
+        transport.sendto(packet, ("127.0.0.1", port))
+        return await asyncio.wait_for(self.queue.get(), 2)
+
+
 def test_udp_packets_have_the_exact_layout_of_bep_15():
     async def body(udp, sw):
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.setblocking(False)
-        sock.bind(("127.0.0.1", 0))
-        loop = asyncio.get_running_loop()
-        # connect: 16 bytes, magic 0x41727101980, action 0
-        await loop.sock_sendto(sock, struct.pack(">QII", 0x41727101980, 0, 1234), ("127.0.0.1", udp.port))
-        data, _ = await asyncio.wait_for(loop.sock_recvfrom(sock, 100), 2)
-        action, tx, cid = struct.unpack(">IIQ", data)
-        assert (action, tx, len(data)) == (0, 1234, 16)
-        # announce: 98 bytes
-        pkt = struct.pack(">QII20s20sQQQIIIiH", cid, 1, 55, IH, pid(9), 1, 2, 3, 2, 0, 77, -1, 6881)
-        assert len(pkt) == 98
-        await loop.sock_sendto(sock, pkt, ("127.0.0.1", udp.port))
-        data, _ = await asyncio.wait_for(loop.sock_recvfrom(sock, 100), 2)
-        action, tx, interval, leechers, seeders = struct.unpack(">IIIII", data[:20])
-        assert (action, tx, interval, leechers, seeders, len(data)) == (1, 55, 60, 1, 0, 20)
-        # a wrong connection id is an error packet (action 3) with the same transaction id
-        await loop.sock_sendto(sock, struct.pack(">QII", cid ^ 1, 1, 56) + pkt[16:], ("127.0.0.1", udp.port))
-        data, _ = await asyncio.wait_for(loop.sock_recvfrom(sock, 100), 2)
-        assert struct.unpack(">II", data[:8]) == (3, 56) and b"connection id" in data[8:]
-        sock.close()
+        transport, raw = await asyncio.get_running_loop().create_datagram_endpoint(_Raw, local_addr=("127.0.0.1", 0))
+        try:
+            # connect: 16 bytes, magic 0x41727101980, action 0
+            data = await raw.ask(transport, struct.pack(">QII", 0x41727101980, 0, 1234), udp.port)
+            action, tx, cid = struct.unpack(">IIQ", data)
+            assert (action, tx, len(data)) == (0, 1234, 16)
+            # announce: 98 bytes
+            pkt = struct.pack(">QII20s20sQQQIIIiH", cid, 1, 55, IH, pid(9), 1, 2, 3, 2, 0, 77, -1, 6881)
+            assert len(pkt) == 98
+            data = await raw.ask(transport, pkt, udp.port)
+            action, tx, interval, leechers, seeders = struct.unpack(">IIIII", data[:20])
+            assert (action, tx, interval, leechers, seeders, len(data)) == (1, 55, 60, 1, 0, 20)
+            # a wrong connection id is an error packet (action 3) with the same transaction id
+            data = await raw.ask(transport, struct.pack(">QII", cid ^ 1, 1, 56) + pkt[16:], udp.port)
+            assert struct.unpack(">II", data[:8]) == (3, 56) and b"connection id" in data[8:]
+        finally:
+            transport.close()
 
     run(with_udp(body))
 
