@@ -1,5 +1,6 @@
 """This client against aria2c, a BitTorrent client with a completely separate code base (C++, not libtorrent), over our own tracker."""
 import os
+import re
 
 import pytest
 
@@ -25,7 +26,8 @@ def diagnose(out, tmp_path, tracker):
         for n in names:
             full = os.path.join(dirpath, n)
             listing.append("%s %d" % (os.path.relpath(full, str(tmp_path)), os.path.getsize(full)))
-    return "\n--- aria2 said (last 9000 characters):\n%s\n--- files:\n%s\n--- tracker saw:\n%s" % (out[-9000:], "\n".join(sorted(listing)[:40]), "\n".join(tracker.requests[-10:]))
+    events = [l for l in out.splitlines() if re.search(r"(?i)choke|disconnect|fail|error|exception|invalid|unexpected|timeout|closed|connect|reject|cancel|interest|bitfield|handshake|CUID", l)]
+    return "\n--- aria2 said about connections and messages (last 80 lines):\n%s\n--- aria2 said (last 3000 characters):\n%s\n--- files:\n%s\n--- tracker saw:\n%s" % ("\n".join(events[-80:]), out[-3000:], "\n".join(sorted(listing)[:40]), "\n".join(tracker.requests[-4:]))
 
 
 def aria2_args(aria2c, torrent_path, directory, port, *extra):

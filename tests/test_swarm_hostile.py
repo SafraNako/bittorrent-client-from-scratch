@@ -309,3 +309,58 @@ def test_a_peer_that_says_not_interested_is_still_served_what_it_already_asked_f
             await sc.stop()
 
     run(go(), 60)
+
+
+def test_an_unchoked_peer_that_loses_interest_stays_unchoked_while_there_are_free_slots(tmp_path):
+    async def go():
+        torrent, files, sc, ss = await seeded(tmp_path)
+        try:
+            reader, writer = await hello(sc, torrent)
+            writer.write(wire.interested())
+            await writer.drain()
+            msg = None
+            while msg != (wire.UNCHOKE, None):
+                msg = await read_message(reader)
+            writer.write(wire.not_interested())
+            await writer.drain()
+            seen = []
+            try:
+                while True:
+                    seen.append(await read_message(reader, 1.5))               # several rechoke rounds (0.4 s each) go by
+            except asyncio.TimeoutError:
+                pass
+            assert (wire.CHOKE, None) not in seen
+        finally:
+            await sc.stop()
+
+    run(go(), 30)
+
+
+def test_but_it_is_choked_when_the_slot_is_needed(tmp_path):
+    async def go():
+        torrent, files, sc, ss = await seeded(tmp_path, upload_slots=1)
+        try:
+            a_reader, a_writer = await hello(sc, torrent)
+            a_writer.write(wire.interested())
+            await a_writer.drain()
+            msg = None
+            while msg != (wire.UNCHOKE, None):
+                msg = await read_message(a_reader)
+            a_writer.write(wire.not_interested())
+            await a_writer.drain()
+            b_reader, b_writer, _ = await connect_raw("127.0.0.1", sc.port, torrent.info_hash, peer_id=b"-RAW000-" + b"z" * 12)
+            b_writer.write(wire.interested())
+            await b_writer.drain()
+            got_choke = False
+            end = asyncio.get_running_loop().time() + 5
+            while not got_choke and asyncio.get_running_loop().time() < end:
+                try:
+                    mtype, _ = await read_message(a_reader, 1.0)
+                except asyncio.TimeoutError:
+                    continue
+                got_choke = mtype == wire.CHOKE
+            assert got_choke
+        finally:
+            await sc.stop()
+
+    run(go(), 30)

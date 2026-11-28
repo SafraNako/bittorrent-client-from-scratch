@@ -722,6 +722,13 @@ class Session:
             chosen = set(regular)
             if self._optimistic is not None:
                 chosen.add(self._optimistic)
+            # A peer that is unchoked and has lost interest is left alone while there are free slots: choking it gains nothing, and some
+            # clients (aria2) say "not interested" as soon as they have asked for everything and then wait a long while to start again.
+            for p in sorted(self.peers, key=lambda q: q.up.rate() if seeding else q.down.rate(), reverse=True):
+                if len(chosen) >= s.upload_slots:
+                    break
+                if p not in chosen and not p.am_choking and not p.peer_interested:
+                    chosen.add(p)
         for p in list(self.peers):
             if p in chosen:
                 p.send_unchoke()
