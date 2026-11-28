@@ -316,10 +316,10 @@ def test_peer_exchange_introduces_peers_that_never_heard_of_each_other(tmp_path)
         b = await bc.add_torrent(torrent, str(tmp_path / "b"), peers=[("127.0.0.1", ac.port)])      # B only knows A
         try:
             for _ in range(200):
-                if any(p.address == ("127.0.0.1", sc.port) for p in b.peers):
+                if any(p.peer_id == sc.peer_id for p in b.peers):          # (the connection may have been opened by either side)
                     break
                 await asyncio.sleep(0.05)
-            assert any(p.address == ("127.0.0.1", sc.port) for p in b.peers), "B never found the seed through A"
+            assert any(p.peer_id == sc.peer_id for p in b.peers), "B never found the seed through A"
             await asyncio.gather(a.wait_complete(60), b.wait_complete(60))
         finally:
             await stop_all(ac, bc, sc)

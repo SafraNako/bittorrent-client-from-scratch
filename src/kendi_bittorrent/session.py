@@ -396,11 +396,14 @@ class Session:
         closed here)."""
         old = next((p for p in self.peers if p.peer_id == peer_id), None)
         if old is None:
+            log.debug("%s: claim %s %s: free", self.client.port, "in" if incoming else "out", peer_id[8:12])
             return True
         mine = self.client.peer_id
         started_by_new = peer_id if incoming else mine
         started_by_old = peer_id if old.incoming else mine
-        if started_by_new < started_by_old:
+        keep_new = started_by_new < started_by_old
+        log.debug("%s: claim %s %s: duplicate of %r, keep new: %s", self.client.port, "in" if incoming else "out", peer_id[8:12], old, keep_new)
+        if keep_new:
             await old.close("duplicate connection")
             return True
         return False
