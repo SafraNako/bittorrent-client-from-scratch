@@ -14,7 +14,7 @@ def fast_settings(**over) -> Settings:
     """Settings with the timers of a test, not of the internet: everything happens in tenths of seconds."""
     kw = dict(
         listen_host="127.0.0.1", rechoke_interval=0.4, connect_interval=0.05, tick=0.1, pex_interval=0.5, resume_interval=1.0, connect_timeout=3.0,
-        handshake_timeout=3.0, use_trackers=False, keepalive_interval=5.0, peer_timeout=30.0, request_timeout=5.0, snub_timeout=10.0,
+        handshake_timeout=3.0, use_trackers=False, enable_dht=False, keepalive_interval=5.0, peer_timeout=30.0, request_timeout=5.0, snub_timeout=10.0,
     )
     kw.update(over)
     return Settings(**kw)

@@ -168,7 +168,7 @@ async def run_download(args) -> int:
     settings = Settings(
         listen_port=args.port, max_peers=args.max_peers, enable_upload=not args.no_upload, enable_fast=not args.no_fast, enable_pex=not args.no_pex,
         download_limit=args.down_limit * 1024 if args.down_limit else None, upload_limit=args.up_limit * 1024 if args.up_limit else None,
-        use_trackers=not args.no_trackers, listen_host=args.listen)
+        use_trackers=not args.no_trackers, enable_dht=not args.no_dht, listen_host=args.listen)
     client = Client(settings)
     await client.start()
     opts = dict(peers=args.peer, sequential=args.sequential, recheck=args.recheck, piece_range=args.pieces)
@@ -331,7 +331,8 @@ def build_parser() -> argparse.ArgumentParser:
         s.add_argument("--max-peers", type=int, default=50)
         s.add_argument("--down-limit", type=int, metavar="KiB/s")
         s.add_argument("--up-limit", type=int, metavar="KiB/s")
-        s.add_argument("--no-trackers", action="store_true", help="do not talk to trackers (use only --peer and what peers tell us)")
+        s.add_argument("--no-trackers", action="store_true", help="do not talk to trackers (use only the DHT, --peer and what peers tell us)")
+        s.add_argument("--no-dht", action="store_true", help="do not look for peers in the DHT")
         s.add_argument("-q", "--quiet", action="store_true")
         s.add_argument("--seed-time", type=int, default=0, metavar="SECONDS", help="keep seeding this long after the download")
 

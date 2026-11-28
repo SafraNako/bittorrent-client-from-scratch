@@ -29,6 +29,7 @@ from . import extensions as ext
 from . import tracker as trk
 from . import wire
 from .bitfield import Bitfield
+from .dht import Dht
 from .choker import ChokeCandidate, RateMeter, TokenBucket, pick_optimistic, select_unchoked
 from .metainfo import Torrent, TorrentError, parse_magnet
 from .peer import Peer
@@ -77,6 +78,11 @@ class Settings:
     user_agent: str = "kendi-bittorrent 0.1"
     ssl_context: Optional[ssl.SSLContext] = None
     use_trackers: bool = True
+    enable_dht: bool = True              # look for peers in the mainline DHT (BEP 5), read-only
+    dht_bootstrap: Optional[List[Tuple[str, int]]] = None   # None: the usual public routers
+    dht_allow_local: bool = False        # accept private and loopback addresses from the DHT (a test network)
+    dht_interval: float = 300.0          # seconds between lookups (a minute while there are no peers)
+    dht_deadline: float = 30.0
     ban_after_strikes: int = 3
 
 
@@ -222,6 +228,8 @@ class Session:
         self._spawn(self._maintenance())
         if self.settings.use_trackers:
             self._start_trackers()
+        if self.settings.enable_dht and self.client.dht is not None:
+            self._spawn(self._dht_loop())
 
     def _spawn(self, coro) -> None:
         task = asyncio.ensure_future(coro)
@@ -854,6 +862,19 @@ class Session:
         self._install_torrent(torrent)
         self._spawn(self._prepare())
 
+    # -------------------------------------------------------------------------------------------------- the DHT
+    async def _dht_loop(self) -> None:
+        """Ask the DHT for peers now and then (not for private torrents, BEP 27): often while we have none, rarely once we have plenty."""
+        dht = self.client.dht
+        assert dht is not None
+        while not self._stopping:
+            if not self.private and self.state not in ("error", "stopped") and not (self.is_complete and not self.settings.enable_upload):
+                try:
+                    await dht.get_peers(self.info_hash, deadline=self.settings.dht_deadline, on_peers=lambda peers: [self.add_candidate(p) for p in peers])
+                except Exception as e:  # a lookup failing is not the session's failure
+                    log.debug("dht lookup failed: %r", e)
+            await asyncio.sleep(self.settings.dht_interval if len(self.peers) >= 5 else min(self.settings.dht_interval, 60.0))
+
     # -------------------------------------------------------------------------------------------------- trackers
     def _left(self) -> int:
         if self.torrent is None or self.picker is None:
@@ -946,16 +967,26 @@ class Client:
         self.port = 0
         self.down_bucket = TokenBucket(self.settings.download_limit)
         self.up_bucket = TokenBucket(self.settings.upload_limit)
+        self.dht: Optional[Dht] = None
         self._server: Optional[asyncio.AbstractServer] = None
         self._inbound: Set["asyncio.Task[None]"] = set()
 
     async def start(self) -> None:
         self._server = await asyncio.start_server(self._on_connect, self.settings.listen_host, self.settings.listen_port, reuse_address=True)
         self.port = self._server.sockets[0].getsockname()[1]
+        if self.settings.enable_dht:
+            self.dht = Dht(bootstrap=self.settings.dht_bootstrap, allow_local=self.settings.dht_allow_local)
+            try:
+                await self.dht.start()
+            except OSError as e:
+                log.warning("the DHT socket cannot be opened (%s): going on without the DHT", e)
+                self.dht = None
 
     async def stop(self) -> None:
         for s in list(self.sessions.values()):
             await s.stop()
+        if self.dht is not None:
+            await self.dht.stop()
         if self._server is not None:
             self._server.close()
             await self._server.wait_closed()
