@@ -1,6 +1,6 @@
 """This client against aria2c, a BitTorrent client with a completely separate code base (C++, not libtorrent), over our own tracker."""
+import logging
 import os
-import re
 
 import pytest
 
@@ -19,15 +19,36 @@ def expected(torrent, files):
     return {"/".join(f.path): files["/".join(f.path)] for f in torrent.files}
 
 
-def diagnose(out, tmp_path, tracker):
+@pytest.fixture
+def ourlog():
+    """Our own debug log of the test, for the failure message: why each connection was closed."""
+    lines = []
+
+    class H(logging.Handler):
+        def emit(self, record):
+            lines.append("%s" % record.getMessage())
+
+    logger = logging.getLogger("kendi_bittorrent")
+    handler = H()
+    old = logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.DEBUG)
+    yield lines
+    logger.removeHandler(handler)
+    logger.setLevel(old)
+
+
+def diagnose(out, tmp_path, tracker, ourlog=()):
     """What to print when aria2 did not do what it should: its own log, what is on disk, what the tracker saw."""
     listing = []
     for dirpath, _, names in os.walk(str(tmp_path)):
         for n in names:
             full = os.path.join(dirpath, n)
             listing.append("%s %d" % (os.path.relpath(full, str(tmp_path)), os.path.getsize(full)))
-    events = [l for l in out.splitlines() if re.search(r"(?i)choke|disconnect|fail|error|exception|invalid|unexpected|timeout|closed|connect|reject|cancel|interest|bitfield|handshake|CUID", l)]
-    return "\n--- aria2 said about connections and messages (last 80 lines):\n%s\n--- aria2 said (last 3000 characters):\n%s\n--- files:\n%s\n--- tracker saw:\n%s" % ("\n".join(events[-80:]), out[-3000:], "\n".join(sorted(listing)[:40]), "\n".join(tracker.requests[-4:]))
+    quiet = [l for l in out.splitlines() if "socket: read:" not in l]
+    first = quiet[:120]
+    return ("\n--- our log (why each connection was closed):\n%s\n--- aria2, the first 120 lines of its log without the polling noise:\n%s\n--- files:\n%s\n--- tracker saw:\n%s"
+            % ("\n".join(l for l in ourlog if "closed" in l or "claim" in l)[-3000:], "\n".join(l[27:] if len(l) > 27 else l for l in first), "\n".join(sorted(listing)[:40]), "\n".join(tracker.requests[-3:])))
 
 
 def aria2_args(aria2c, torrent_path, directory, port, *extra):
@@ -44,7 +65,7 @@ async def torrent_with_tracker(tmp_path, tracker, spec=SPEC, piece_length=32768)
     return Torrent.from_bytes(raw), files, str(tmp_path / "t.torrent")
 
 
-def test_aria2_downloads_from_our_seed_which_it_finds_through_our_tracker(tmp_path):
+def test_aria2_downloads_from_our_seed_which_it_finds_through_our_tracker(tmp_path, ourlog):
     aria2c = interop.program("aria2c")
 
     async def go():
@@ -56,7 +77,7 @@ def test_aria2_downloads_from_our_seed_which_it_finds_through_our_tracker(tmp_pa
         await ss.wait_checked(30)
         try:
             code, out = await interop.run_program(aria2_args(aria2c, tpath, str(tmp_path / "dl"), free_tcp_port(), "--seed-time=0"), 45)
-            assert code == 0, diagnose(out, tmp_path, tracker)
+            assert code == 0, diagnose(out, tmp_path, tracker, ourlog)
             assert read_downloaded(torrent, str(tmp_path / "dl")) == expected(torrent, files)         # aria2 checked every piece against the hashes we wrote
             assert ss.uploaded >= torrent.length
         finally:
@@ -92,7 +113,7 @@ def test_we_download_from_aria2_which_we_find_through_our_tracker(tmp_path):
     run(go(), 90)
 
 
-def test_aria2_and_we_exchange_pieces_both_ways(tmp_path):
+def test_aria2_and_we_exchange_pieces_both_ways(tmp_path, ourlog):
     """A swarm of two leeches of different make and one seed of ours: nobody has everything alone, the pieces have to go through the other client."""
     aria2c = interop.program("aria2c")
 
@@ -107,7 +128,7 @@ def test_aria2_and_we_exchange_pieces_both_ways(tmp_path):
         ls = await lc.add_torrent(torrent, str(tmp_path / "dl"))
         try:
             code, out = await interop.run_program(aria2_args(aria2c, tpath, str(tmp_path / "ariadl"), free_tcp_port(), "--seed-time=0"), 45)
-            assert code == 0, diagnose(out, tmp_path, tracker)
+            assert code == 0, diagnose(out, tmp_path, tracker, ourlog)
             await ls.wait_complete(60)
             assert read_downloaded(torrent, str(tmp_path / "dl")) == expected(torrent, files)
             assert read_downloaded(torrent, str(tmp_path / "ariadl")) == expected(torrent, files)
