@@ -1,0 +1,22 @@
+name: Real swarm
+
+# The real internet: Ubuntu's own .torrent, its HTTPS tracker, a public UDP tracker and the live swarm (peers found through the DHT).
+# Not part of the normal checks because a swarm is not under our control; run it by hand or let the weekly schedule do it.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"
+
+jobs:
+  realnet:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pytest
+      - name: Download the first 10 MiB of the Ubuntu server ISO from the real swarm and check every piece
+        env:
+          BT_REALNET: "1"
+        run: python -m pytest -v -s -p no:cacheprovider tests/test_realnet.py
