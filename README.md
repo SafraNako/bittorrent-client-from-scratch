@@ -67,9 +67,33 @@ and they only **upload to the peers that upload to them** (*tit for tat*), plus 
 
 ## How it is checked
 
-`pytest`: **__TESTS__**.  The layers, from the cheapest to the one nobody controls:
+`pytest`: **277 tests in the normal run (about 45 s on every platform in CI), 32 more that need other BitTorrent clients, 4 that use the real internet**.  The layers, from the cheapest to the one nobody controls:
 
-<<ORACLE>>
+| layer | against | what it settles |
+|---|---|---|
+| **1. The specifications** | the examples of BEP 3 and 23, the worked *allowed fast* set of BEP 6 (1059 431 808 1217 287 376 1188), the packet layouts of BEP 15 byte by byte, 20,000 random strings thrown at every decoder | the arithmetic and the formats, written by the people who made the protocol |
+| **2. A swarm on the loopback interface** | up to six of these clients and our own tracker, real sockets, real files; a hand-written peer that sends corrupt blocks, lies about its bitfield, never answers, floods requests, sends garbage | that pieces move, trade, resume, throttle, survive a dying seed; that a bad peer is found out, banned, and costs nothing |
+| **3. libtorrent 2.1.3** (the engine of qBittorrent and Deluge), 29 tests | torrents made by us and read by libtorrent and the other way round (single, multi-file, Unicode names, hybrid v1+v2 with pad files): same info-hash, same piece hashes, same files; libtorrent seeds and we download; we seed and libtorrent downloads, hashing every piece we send; a magnet link both ways (metadata of 3 pieces of 16 KiB each way); libtorrent announces to our HTTP and our UDP tracker; our client finds libtorrent through our tracker | that *another* implementation, written by other people, agrees on every byte |
+| **4. aria2 1.37.0**, 3 tests | we download from aria2 (found through our tracker); aria2 downloads from us; a mixed swarm | a second, independent code base (C++, no libtorrent) with its own habits (see below) |
+| **5. The real swarm**, 4 tests (`BT_REALNET=1`) | Ubuntu's own `.torrent` (pinned by SHA-256), its HTTPS tracker (scrape: 757 seeds), a public UDP tracker (`tracker.opentrackr.org`), and the first **40 pieces (10 MiB)** of the 2.9 GB Ubuntu Server ISO from the live swarm, found through the DHT | real peers, real NATs, real mistakes. On this machine the peers were **rTorrent/libtorrent 0.13.6 and 0.16.25, qBittorrent 5.1.4 and 5.3.x**; run by GitHub's own runner the same test met **BiglyBT 4.2.0.0 and qBittorrent 4.3.9**. Every piece is hashed again with `hashlib` outside the client, and the bytes are an ISO 9660 image (`Ubuntu-Server 26.04.1 LTS amd64`), not just bytes with the right hash |
+
+Layers 3 and 4 run in CI on every push (`BT_REQUIRE_INTEROP=1`: a missing install is a failure, never a silent skip); layer 5 is a separate
+workflow, run by hand and weekly, because a swarm is not under our control.  The macOS wheels of libtorrent need macOS 15, so on an older Mac
+layers 3 and 4 run in CI only.
+
+### What the other clients found
+
+The checks were not only confirmations.  What they found (and the tests that now hold each one):
+
+* **aria2 sends two bitfield messages** (`have_none` and then a `bitfield`) where BEP 6 allows one.  The client closed the connection ("a second bitfield"), aria2 reconnected, got a piece or two, was cut off
+  again: 6 KiB/s.  Now a later one is merged into what the peer said before, and a flood of them is still refused.
+* **aria2 says "not interested" as soon as it has asked for everything**, while its requests are still queued with us.  The client threw the queue away, as if the message cancelled it; aria2 waited for blocks that never came.
+  `not interested` only means "nothing *more*".
+* **A peer that loses interest was choked at the next rechoke** even though there were free slots; aria2 then waits a long time before asking again.  Unchoked peers that lost interest now keep their slot until it is needed.
+* **Two clients that connect to each other at the same moment** each saw "already connected" for one of the two connections and closed it, so *neither* stayed (found by the loopback swarm).  Now both pick the connection started by the client with the smaller peer id.
+* **Ubuntu's tracker gives one peer per announce** (and answers HTTP 503 to anyone who asks too often), so a tracker-only client sits alone in a swarm of 757 seeds.  The DHT is what real clients use for this; that is why this client has one.
+* A seed told to have no upload slots still unchoked its *optimistic* peer; a half-downloaded piece of a file that was then deselected was still being asked for in the endgame (both found by the loopback swarm tests).
+
 
 ## Not done, and limits
 
@@ -88,9 +112,15 @@ and they only **upload to the peers that upload to them** (*tit for tat*), plus 
 
 `python3 benchmarks/bench.py` (Python 3.13, an Intel Core i5-7360U laptop from 2017 doing other work at the same time):
 
-<<BENCH>>
+```
+python 3.13.14 on darwin
+bencode: a 240 kB torrent of 12,000 pieces decodes in 0.02 ms; one of 5,000 files (238 kB) decodes in 37 ms and encodes in 20 ms
+piece picker, 11169 pieces and 50 peers: 5,231 block picks/s
+making a .torrent of 64 MiB: 815 MiB/s (a bare SHA-1 of the same file: 723 MiB/s)
+a 48 MiB torrent from one client to another over loopback: 74 MiB/s (622 Mbit/s)
+```
 
-A home connection is a hundred times slower than the last line, so the client is limited by the network, not by Python.
+Hashing is done by `hashlib` (C), which is why making a torrent runs at the speed of SHA-1 itself.  A home connection is a hundred times slower than the last line, so the client is limited by the network, not by Python.
 
 ## Using it
 
