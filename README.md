@@ -17,9 +17,9 @@ tracker 0    : https://torrent.ubuntu.com/announce
 tracker 1    : https://ipv6.torrent.ubuntu.com/announce
 $ bt download ubuntu-26.04.1-live-server-amd64.iso.torrent -d ubuntu --pieces 0-39 --no-upload
 ubuntu-26.04.1-live-server-amd64.iso: the wanted pieces are complete 10.0 MiB in 00:12 (10.0 MiB downloaded, 1.7 MiB wasted)
-$ bt create ~/photos -t http://tracker.example/announce -o photos.torrent
-photos.torrent: 1.2 GiB, 1226 pieces of 1.0 MiB, info-hash 9c3d...
-$ bt seed photos.torrent -d ~                      # serve what is on disk, until Ctrl-C
+$ bt create src -t http://tracker.example/announce -o src.torrent
+/tmp/bt-readme-demo.torrent: 196.1 KiB, 13 pieces of 16.0 KiB, info-hash 7c60b8207f10c1ae8ffbbba2944ad726724ef7d8
+$ bt seed src.torrent -d .                         # check what is on disk, then serve it until Ctrl-C
 ```
 
 ## What BitTorrent is
@@ -71,8 +71,8 @@ and they only **upload to the peers that upload to them** (*tit for tat*), plus 
 
 | layer | against | what it settles |
 |---|---|---|
-| **1. The specifications** | the examples of BEP 3 and 23, the worked *allowed fast* set of BEP 6 (1059 431 808 1217 287 376 1188), the packet layouts of BEP 15 byte by byte, 20,000 random strings thrown at every decoder | the arithmetic and the formats, written by the people who made the protocol |
-| **2. A swarm on the loopback interface** | up to six of these clients and our own tracker, real sockets, real files; a hand-written peer that sends corrupt blocks, lies about its bitfield, never answers, floods requests, sends garbage | that pieces move, trade, resume, throttle, survive a dying seed; that a bad peer is found out, banned, and costs nothing |
+| **1. The specifications** | the examples of BEP 3 and 23, the worked *allowed fast* set of BEP 6 (1059 431 808 1217 287 376 1188), the packet layouts of BEP 15 byte by byte, 20,000 random strings thrown at the bencode decoder and 20,000 at the peer-wire decoder | the arithmetic and the formats, written by the people who made the protocol |
+| **2. A swarm on the loopback interface** | up to five of these clients and our own tracker, real sockets, real files; a hand-written peer that sends corrupt blocks, lies about its bitfield, never answers, floods requests, sends garbage | that pieces move, trade, resume, throttle, survive a dying seed; that a bad peer is found out, banned, and costs nothing |
 | **3. libtorrent 2.1.3** (the engine of qBittorrent and Deluge), 29 tests | torrents made by us and read by libtorrent and the other way round (single, multi-file, Unicode names, hybrid v1+v2 with pad files): same info-hash, same piece hashes, same files; libtorrent seeds and we download; we seed and libtorrent downloads, hashing every piece we send; a magnet link both ways (metadata of 3 pieces of 16 KiB each way); libtorrent announces to our HTTP and our UDP tracker; our client finds libtorrent through our tracker | that *another* implementation, written by other people, agrees on every byte |
 | **4. aria2 1.37.0**, 3 tests | we download from aria2 (found through our tracker); aria2 downloads from us; a mixed swarm | a second, independent code base (C++, no libtorrent) with its own habits (see below) |
 | **5. The real swarm**, 4 tests (`BT_REALNET=1`) | Ubuntu's own `.torrent` (pinned by SHA-256), its HTTPS tracker (scrape: 757 seeds), a public UDP tracker (`tracker.opentrackr.org`), and the first **40 pieces (10 MiB)** of the 2.9 GB Ubuntu Server ISO from the live swarm, found through the DHT | real peers, real NATs, real mistakes. On this machine the peers were **rTorrent/libtorrent 0.13.6 and 0.16.25, qBittorrent 5.1.4 and 5.3.x**; run by GitHub's own runner the same test met **BiglyBT 4.2.0.0 and qBittorrent 4.3.9**. Every piece is hashed again with `hashlib` outside the client, and the bytes are an ISO 9660 image (`Ubuntu-Server 26.04.1 LTS amd64`), not just bytes with the right hash |
