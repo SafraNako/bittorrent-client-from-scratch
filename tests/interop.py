@@ -54,6 +54,11 @@ def lt_info_hash(lt, ti) -> bytes:
         return lt_hash(ti.info_hash())
 
 
+def lt_piece_hash(ti, index: int) -> bytes:
+    h = ti.hash_for_piece(index)
+    return h if isinstance(h, bytes) else h.to_bytes()          # libtorrent 2.1 returns bytes, 2.0 a sha1_hash
+
+
 async def wait_for(predicate, timeout: float, what: str, interval: float = 0.1) -> None:
     loop = asyncio.get_running_loop()
     end = loop.time() + timeout

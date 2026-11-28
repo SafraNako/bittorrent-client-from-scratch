@@ -1,4 +1,6 @@
 """This client against aria2c, a BitTorrent client with a completely separate code base (C++, not libtorrent), over our own tracker."""
+import os
+
 import pytest
 
 import interop
@@ -16,10 +18,20 @@ def expected(torrent, files):
     return {"/".join(f.path): files["/".join(f.path)] for f in torrent.files}
 
 
+def diagnose(out, tmp_path, tracker):
+    """What to print when aria2 did not do what it should: its own log, what is on disk, what the tracker saw."""
+    listing = []
+    for dirpath, _, names in os.walk(str(tmp_path)):
+        for n in names:
+            full = os.path.join(dirpath, n)
+            listing.append("%s %d" % (os.path.relpath(full, str(tmp_path)), os.path.getsize(full)))
+    return "\n--- aria2 said (last 6000 characters):\n%s\n--- files:\n%s\n--- tracker saw:\n%s" % (out[-6000:], "\n".join(sorted(listing)[:40]), "\n".join(tracker.requests[-10:]))
+
+
 def aria2_args(aria2c, torrent_path, directory, port, *extra):
     return [aria2c, "--dir=" + directory, "--enable-dht=false", "--enable-dht6=false", "--bt-enable-lpd=false", "--enable-peer-exchange=false",
-            "--listen-port=%d" % port, "--file-allocation=none", "--follow-torrent=false", "--console-log-level=notice", "--summary-interval=0",
-            "--bt-tracker-connect-timeout=10", "--bt-tracker-timeout=10", "--bt-max-peers=10", "--bt-min-crypto-level=plain", *extra, torrent_path]
+            "--listen-port=%d" % port, "--file-allocation=none", "--follow-torrent=false", "--console-log-level=warn", "--summary-interval=0",
+            "--bt-tracker-connect-timeout=10", "--bt-tracker-timeout=10", "--bt-max-peers=10", "--bt-min-crypto-level=plain", "--log=-", "--log-level=info", *extra, torrent_path]
 
 
 async def torrent_with_tracker(tmp_path, tracker, spec=SPEC, piece_length=32768):
@@ -41,8 +53,8 @@ def test_aria2_downloads_from_our_seed_which_it_finds_through_our_tracker(tmp_pa
         ss = await sc.add_torrent(torrent, str(tmp_path))
         await ss.wait_checked(30)
         try:
-            code, out = await interop.run_program(aria2_args(aria2c, tpath, str(tmp_path / "dl"), free_tcp_port(), "--seed-time=0"), 60)
-            assert code == 0, out
+            code, out = await interop.run_program(aria2_args(aria2c, tpath, str(tmp_path / "dl"), free_tcp_port(), "--seed-time=0"), 45)
+            assert code == 0, diagnose(out, tmp_path, tracker)
             assert read_downloaded(torrent, str(tmp_path / "dl")) == expected(torrent, files)         # aria2 checked every piece against the hashes we wrote
             assert ss.uploaded >= torrent.length
         finally:
@@ -92,8 +104,8 @@ def test_aria2_and_we_exchange_pieces_both_ways(tmp_path):
         lc = await start_client(use_trackers=True)
         ls = await lc.add_torrent(torrent, str(tmp_path / "dl"))
         try:
-            code, out = await interop.run_program(aria2_args(aria2c, tpath, str(tmp_path / "ariadl"), free_tcp_port(), "--seed-time=0"), 60)
-            assert code == 0, out
+            code, out = await interop.run_program(aria2_args(aria2c, tpath, str(tmp_path / "ariadl"), free_tcp_port(), "--seed-time=0"), 45)
+            assert code == 0, diagnose(out, tmp_path, tracker)
             await ls.wait_complete(60)
             assert read_downloaded(torrent, str(tmp_path / "dl")) == expected(torrent, files)
             assert read_downloaded(torrent, str(tmp_path / "ariadl")) == expected(torrent, files)

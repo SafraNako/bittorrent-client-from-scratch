@@ -49,7 +49,7 @@ def test_libtorrent_reads_our_torrent_and_agrees_on_everything(tmp_path, name, s
     ti = lt.torrent_info(str(path))
     assert interop.lt_info_hash(lt, ti) == ours.info_hash                              # the info-hash: libtorrent hashes what we wrote and gets our number
     assert ti.piece_length() == ours.piece_length and ti.num_pieces() == ours.num_pieces and ti.total_size() == ours.length
-    assert all(ti.hash_for_piece(i).to_bytes() == ours.piece_hash(i) for i in range(ours.num_pieces))
+    assert all(interop.lt_piece_hash(ti, i) == ours.piece_hash(i) for i in range(ours.num_pieces))
     assert [(os.path.relpath(p, ti.name()) if ours.multi_file else p, s) for p, s, _ in lt_files(lt, ti)] == \
         [("/".join(f.path) if ours.multi_file else f.path[0], f.length) for f in ours.files]
     assert ti.priv() is True and ti.name() == ours.name
@@ -76,7 +76,7 @@ def test_we_read_a_libtorrent_torrent_and_agree_on_everything(tmp_path, name, sp
     assert ours.info_hash == interop.lt_info_hash(lt, ti)
     assert ours.hybrid == (flavour == "hybrid")
     assert ours.num_pieces == ti.num_pieces() and ours.piece_length == ti.piece_length() and ours.length == ti.total_size()
-    assert all(ours.piece_hash(i) == ti.hash_for_piece(i).to_bytes() for i in range(ours.num_pieces))
+    assert all(ours.piece_hash(i) == interop.lt_piece_hash(ti, i) for i in range(ours.num_pieces))
     lt_f = lt_files(lt, ti)
     assert [(f.length, f.padding) for f in ours.files] == [(s, pad) for _, s, pad in lt_f]
     assert [os.path.join(ours.name, *f.path) for f in ours.files if not f.padding] == [p for p, _, pad in lt_f if not pad]
@@ -200,7 +200,7 @@ def test_libtorrent_downloads_a_torrent_with_a_piece_aligned_hybrid_layout_from_
 
 def test_the_metadata_of_a_magnet_link_is_fetched_from_libtorrent_and_libtorrent_fetches_ours(tmp_path):
     lt = interop.libtorrent()
-    spec = {"dir/file-%03d.bin" % i: 3000 + i for i in range(150)}                      # a .torrent of several 16 KiB metadata pieces
+    spec = {"directory-with-a-long-name/file-%04d-with-a-long-name.bin" % i: 20 + i for i in range(400)}      # a .torrent of several 16 KiB metadata pieces
     torrent, files, root = make_source(tmp_path, spec)
     assert len(torrent.raw_info) > 16384
     (tmp_path / "t.torrent").write_bytes(torrent.to_bytes())
