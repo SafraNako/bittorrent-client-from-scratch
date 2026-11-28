@@ -18,7 +18,7 @@ tracker 1    : https://ipv6.torrent.ubuntu.com/announce
 $ bt download ubuntu-26.04.1-live-server-amd64.iso.torrent -d ubuntu --pieces 0-39 --no-upload
 ubuntu-26.04.1-live-server-amd64.iso: the wanted pieces are complete 10.0 MiB in 00:12 (10.0 MiB downloaded, 1.7 MiB wasted)
 $ bt create src -t http://tracker.example/announce -o src.torrent
-/tmp/bt-readme-demo.torrent: 196.1 KiB, 13 pieces of 16.0 KiB, info-hash 7c60b8207f10c1ae8ffbbba2944ad726724ef7d8
+src.torrent: 196.1 KiB, 13 pieces of 16.0 KiB, info-hash 7c60b8207f10c1ae8ffbbba2944ad726724ef7d8
 $ bt seed src.torrent -d .                         # check what is on disk, then serve it until Ctrl-C
 ```
 
